@@ -1,0 +1,97 @@
+{
+  "manifest_version": 3,
+  "name": "QBank2Anki",
+  "version": "1.0",
+  "description": "Opens the matching Anki cards for question bank questions and shows their Sketchy images, via AnkiConnect",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAynNZ45lyWJgfhidte0wYsgMdoGPOUBH+o06JF3TbM90C0wnayOSdNOtxmVrsMKs+A2MqcAgZhHXHy9EbIpse9jQUWdX3XZZwmGpPS3SxKEMEg/5jdh9Ff7HEdP60SGPPn+x7/5YOb6Mcp1Jq9l4j0lTpo+QLDpb+dz/33SEW7fE93duuUhraCm75pQWs4bqTQyzYQFbvD8V47adv8WioQ25bzpqpIVjIV+oirN9f80xzuMd8PETYghbxT+HFWYsjRUH0OUSmQZbFfxs157TPV/eB2Roj3JDp7992dGkysaAlSGyzdgIE/jWSUFLihdM7/SDv+6EdjLNjynZX4leYJQIDAQAB",
+  "permissions": [
+    "storage"
+  ],
+  "host_permissions": [
+    "*://apps.uworld.com/*",
+    "*://*.uworld.com/*",
+    "*://qbankly.app/*",
+    "*://*.qbankly.app/*",
+    "*://qbankly.com/*",
+    "*://*.qbankly.com/*",
+    "*://*.uworldonline.com/*",
+    "*://*/*",
+    "http://localhost:8765/"
+  ],
+  "content_scripts": [
+    {
+      "matches": [
+        "*://apps.uworld.com/*",
+        "*://*.uworld.com/*"
+      ],
+      "js": [
+        "shared.js",
+        "preview.js",
+        "uworld.js"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "*://*.uworld.com/*",
+        "*://*.uworldonline.com/*",
+        "*://qbankly.app/*",
+        "*://*.qbankly.app/*",
+        "*://qbankly.com/*",
+        "*://*.qbankly.com/*"
+      ],
+      "js": [
+        "copy-tools.js"
+      ],
+      "run_at": "document_start",
+      "all_frames": true
+    },
+    {
+      "matches": [
+        "*://qbankly.app/*",
+        "*://*.qbankly.app/*",
+        "*://qbankly.com/*",
+        "*://*.qbankly.com/*"
+      ],
+      "js": [
+        "shared.js",
+        "preview.js",
+        "qbankly.js",
+        "qbankly-report.js",
+        "qbankly-strikeouts.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "icons/anki.png"
+      ],
+      "matches": [
+        "*://qbankly.app/*",
+        "*://*.qbankly.app/*",
+        "*://qbankly.com/*",
+        "*://*.qbankly.com/*"
+      ]
+    }
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "options_page": "options.html",
+  "action": {
+    "default_title": "QBank2Anki — click to configure",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  }
+}

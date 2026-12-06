@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>QBank2Anki — Settings</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background: #f0f4ff;
+      color: #202124;
+      min-height: 100vh;
+      display: flex;
+      justify-content: center;
+      padding: 36px 16px;
+    }
+    .container { width: 100%; max-width: 400px; }
+    header { display: flex; align-items: center; gap: 10px; margin-bottom: 24px; }
+    header img { width: 32px; height: 32px; }
+    header h1 { font-size: 20px; font-weight: 600; color: #1558d6; }
+    .card { background: #fff; border-radius: 10px; padding: 20px 22px; margin-bottom: 14px; box-shadow: 0 1px 4px rgba(0,0,0,0.08); }
+    .card h2 { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.7px; color: #80868b; margin-bottom: 14px; }
+    .options { display: flex; gap: 10px; }
+    .opt { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 12px 8px; border: 2px solid #dadce0; border-radius: 8px; cursor: pointer; transition: border-color 0.15s, background 0.15s; user-select: none; }
+    .opt:hover { border-color: #a8c4f0; background: #f8f9ff; }
+    .opt.selected { border-color: #1558d6; background: #e8f0fe; }
+    .opt input[type=radio] { display: none; }
+    .opt .icon { font-size: 22px; }
+    .opt .label { font-size: 13px; font-weight: 500; color: #3c4043; }
+    .opt .sublabel { font-size: 11px; color: #80868b; }
+    .opt.selected .label { color: #1558d6; }
+    .row { display: flex; align-items: center; gap: 10px; font-size: 13px; color: #3c4043; cursor: pointer; user-select: none; }
+    .row input[type=checkbox] { accent-color: #1558d6; width: 16px; height: 16px; cursor: pointer; }
+    .hint { font-size: 11px; color: #80868b; line-height: 1.5; margin-top: 8px; }
+    .sub { margin: 12px 0 0 26px; display: flex; flex-direction: column; gap: 9px; }
+    .sub.disabled { opacity: 0.45; pointer-events: none; }
+    .sub .row { font-size: 12px; }
+    .field { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 12px; color: #3c4043; }
+    .field select { font: inherit; font-size: 12px; padding: 3px 6px; border: 1px solid #dadce0; border-radius: 6px; background: #fff; color: #202124; cursor: pointer; }
+    .clear-row { display: flex; align-items: center; gap: 10px; font-size: 11px; color: #80868b; }
+    .clear-row button { flex: 0 0 auto; white-space: nowrap; font: inherit; font-size: 12px; padding: 4px 10px; border: 1px solid #dadce0; border-radius: 6px; background: #fff; color: #d93025; cursor: pointer; }
+    .clear-row button:hover:not(:disabled) { background: #fce8e6; border-color: #f4b4ac; }
+    .clear-row button:disabled { color: #9aa0a6; cursor: default; }
+    .preview-card { background: #1a237e; border-radius: 10px; padding: 16px 20px; margin-bottom: 14px; }
+    .preview-card h2 { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.7px; color: #9fa8da; margin-bottom: 10px; }
+    .preview-tag { font-family: 'SF Mono', 'Fira Code', monospace; font-size: 12px; color: #7ecfee; word-break: break-all; line-height: 1.6; }
+    .preview-tag .hl { color: #ffcc80; }
+    .flags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 2px; }
+    .flag { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border: 1.5px solid #dadce0; border-radius: 14px;
+            font-size: 12px; color: #3c4043; cursor: pointer; user-select: none; transition: border-color .12s, background .12s; }
+    .flag:hover { border-color: #a8c4f0; }
+    .flag input { display: none; }
+    .flag .dot { width: 9px; height: 9px; border-radius: 50%; }
+    .flag .dot.none { border: 1px solid #9aa0a6; }
+    .flag.on { border-color: #1558d6; background: #e8f0fe; color: #1558d6; font-weight: 500; }
+    .sub-label { font-size: 12px; color: #3c4043; }
+    .flag-actions { display: flex; gap: 10px; font-size: 11px; }
+    .flag-actions button { font: inherit; background: none; border: 0; padding: 0; color: #1558d6; cursor: pointer; }
+    .flag-actions button:hover { text-decoration: underline; }
+    .order-list { list-style: none; display: flex; flex-direction: column; gap: 4px; }
+    .order-list.disabled { opacity: 0.45; pointer-events: none; }
+    .order-item { display: flex; align-items: center; gap: 8px; padding: 4px 6px 4px 8px; border: 1px solid #dadce0; border-radius: 8px;
+                  background: #fff; font-size: 12px; color: #3c4043; cursor: grab; user-select: none; }
+    .order-item.dragging { opacity: 0.4; }
+    .order-item.over { border-color: #1558d6; background: #e8f0fe; }
+    .order-item .num { width: 16px; font-size: 11px; color: #80868b; text-align: right; }
+    .order-item .grip { color: #b0b5bc; font-size: 12px; }
+    .order-item .dot { width: 9px; height: 9px; border-radius: 50%; }
+    .order-item .dot.none { border: 1px solid #9aa0a6; }
+    .order-item .name { flex: 1; }
+    .order-item button { font: inherit; font-size: 11px; width: 22px; height: 20px; border: 1px solid #dadce0; border-radius: 5px; background: #fff;
+                         color: #3c4043; cursor: pointer; }
+    .order-item button:hover:not(:disabled) { background: #e8f0fe; border-color: #a8c4f0; }
+    .order-item button:disabled { color: #c4c7cc; cursor: default; }
+    .saved-banner { display: none; align-items: center; gap: 6px; background: #e6f4ea; color: #1e8e3e; border-radius: 8px; padding: 10px 16px; font-size: 13px; font-weight: 500; }
+    .saved-banner.show { display: flex; }
+  </style>
+</head>
+<body>
+<div class="container">
+  <header>
+    <img src="icons/icon48.png" alt="">
+    <h1>QBank2Anki</h1>
+  </header>
+
+  <div class="card">
+    <h2>Step</h2>
+    <div class="options" id="stepOpts">
+      <label class="opt selected" data-value="1">
+        <input type="radio" name="step" value="1" checked>
+        <span class="icon">1️⃣</span>
+        <span class="label">Step 1</span>
+        <span class="sublabel">AK_Step1_v*</span>
+      </label>
+      <label class="opt" data-value="2">
+        <input type="radio" name="step" value="2">
+        <span class="icon">2️⃣</span>
+        <span class="label">Step 2</span>
+        <span class="sublabel">AK_Step2_v*</span>
+      </label>
+      <label class="opt" data-value="3">
+        <input type="radio" name="step" value="3">
+        <span class="icon">3️⃣</span>
+        <span class="label">Step 3</span>
+        <span class="sublabel">AK_Step3_v*</span>
+      </label>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Sketchy images</h2>
+    <label class="row">
+      <input type="checkbox" id="showImages" checked>
+      Show Sketchy images when I press S
+    </label>
+    <p class="hint">Press <b>S</b> while reviewing a question (after you have answered it) to show all of that question's Sketchy images in a row along the bottom of the page — scroll sideways (or use ← →) to see them all. Click an image to enlarge it, then use the ‹ › arrows or ← → to go through them. Press S or Esc again to close. Nothing is shown while you are still answering. Sketchy images are the ones in your cards' "Sketchy", "Sketchy 2" and "Sketchy Extra" fields.</p>
+  </div>
+
+  <div class="card">
+    <h2>Hover preview</h2>
+    <label class="row">
+      <input type="checkbox" id="hoverPreview" checked>
+      Preview the cards when I hover over "Open in Anki"
+    </label>
+    <p class="hint">Hover the "Open in Anki" box and a small popup lists that question's cards, grouped by note: the text with the card's cloze highlighted, the Extra field (click to expand), and each card's flag and state. Click a note to open it in Anki. Use "Suspend all" / "Unsuspend all" at the top, or the button next to each card, to suspend or unsuspend cards in Anki. The filters below only change what the preview shows. The card count and the "Open in Anki" click still cover every card.</p>
+    <div class="sub" id="previewSub">
+      <label class="field">Cards to show
+        <select id="previewStatus">
+          <option value="all">All cards</option>
+          <option value="unsuspended">Unsuspended cards only</option>
+          <option value="suspended">Suspended cards only</option>
+        </select>
+      </label>
+      <div class="sub-label">Only cards with these flags</div>
+      <div class="flags" id="previewFlags">
+        <label class="flag"><input type="checkbox" value="0"><span class="dot none"></span>No flag</label>
+        <label class="flag"><input type="checkbox" value="1"><span class="dot" style="background:#e5484d"></span>Red</label>
+        <label class="flag"><input type="checkbox" value="2"><span class="dot" style="background:#f5a524"></span>Orange</label>
+        <label class="flag"><input type="checkbox" value="3"><span class="dot" style="background:#30a46c"></span>Green</label>
+        <label class="flag"><input type="checkbox" value="4"><span class="dot" style="background:#3e8ef7"></span>Blue</label>
+        <label class="flag"><input type="checkbox" value="5"><span class="dot" style="background:#e879d0"></span>Pink</label>
+        <label class="flag"><input type="checkbox" value="6"><span class="dot" style="background:#12b5b0"></span>Turquoise</label>
+        <label class="flag"><input type="checkbox" value="7"><span class="dot" style="background:#8e6cf0"></span>Purple</label>
+      </div>
+      <div class="flag-actions">
+        <span id="flagSummary" class="hint" style="margin:0">None ticked: cards with any flag, or none, are shown</span>
+        <button type="button" id="flagsAny">Any flag</button>
+        <button type="button" id="flagsFlagged">Flagged only</button>
+      </div>
+      <label class="field">Order cards
+        <select id="previewSortByFlag">
+          <option value="false">As in Anki</option>
+          <option value="true">By flag (order below)</option>
+        </select>
+      </label>
+      <ol class="order-list" id="flagOrder"></ol>
+      <div class="flag-actions">
+        <span class="hint" style="margin:0">Drag, or use the arrows. Applies within the unsuspended and the suspended sections.</span>
+        <button type="button" id="flagOrderReset">Reset</button>
+      </div>
+      <label class="row"><input type="checkbox" id="previewOnlyReviewing" checked> Only after I've answered the question (no spoilers)</label>
+      <label class="field">Open after hovering for
+        <select id="previewDelay">
+          <option value="0">No delay</option>
+          <option value="150">0.15 s (default)</option>
+          <option value="300">0.3 s</option>
+          <option value="600">0.6 s</option>
+          <option value="1000">1 s</option>
+        </select>
+      </label>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Strike-out memory</h2>
+    <label class="row">
+      <input type="checkbox" id="strikeEnabled" checked>
+      Remember the answer choices I strike out on QBankly
+    </label>
+    <p class="hint">QBankly forgets which choices you struck out (with "ab") once you leave a question. With this on, they come back when you return to the question during the test, and when you review it afterwards ("Review in test mode" or the report's Question Review). In review, click a choice to strike it out or restore it. Turning this off keeps what was already saved, for when you turn it back on.</p>
+    <p class="hint">Syncing uses Chrome sync, so it works between computers signed in to the same Chrome profile with sync on. It holds up to 10,000 questions; past that, the ones you changed longest ago stay only on the computer that saved them.</p>
+    <div class="sub" id="strikeSub">
+      <label class="row"><input type="checkbox" id="strikeRestore" checked> Put strike-outs back when I return to a question during the test</label>
+      <label class="row"><input type="checkbox" id="strikeReview" checked> Show my strike-outs when reviewing</label>
+      <label class="row"><input type="checkbox" id="strikeClick" checked> Click a choice in review to strike it out / restore it</label>
+      <label class="row"><input type="checkbox" id="strikeNote" checked> Show a note in the corner when strike-outs are saved or restored</label>
+      <label class="row"><input type="checkbox" id="strikeSync" checked> Sync strike-outs between my computers (Chrome sync)</label>
+      <label class="field">Strike-out style in review
+        <select id="strikeStyle">
+          <option value="fade">Faded, with a line through</option>
+          <option value="line">Line through only</option>
+          <option value="red">Red line through</option>
+        </select>
+      </label>
+      <label class="field">Keep saved strike-outs for
+        <select id="strikeKeepDays">
+          <option value="30">30 days</option>
+          <option value="90">90 days</option>
+          <option value="180">180 days</option>
+          <option value="365">1 year</option>
+          <option value="0">Forever</option>
+        </select>
+      </label>
+      <div class="clear-row">
+        <button type="button" id="strikeClear">Clear saved strike-outs</button>
+        <span id="strikeCount"></span>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Copy tools</h2>
+    <label class="row">
+      <input type="checkbox" id="copyEnabled" checked>
+      Enable copy tools on UWorld &amp; QBankly
+    </label>
+    <p class="hint">Adds Copy buttons to the explanation (top section, each (Choice X) section, Educational Objective, images, and tables), unlocks text selection, and cleans hidden tracking characters out of copied text.</p>
+    <div class="sub" id="copySub">
+      <label class="row"><input type="checkbox" id="topBtn" checked> Top explanation button</label>
+      <label class="row"><input type="checkbox" id="eduBtn" checked> Educational Objective button</label>
+      <label class="row"><input type="checkbox" id="choiceBtn" checked> Answer choice buttons</label>
+      <label class="row"><input type="checkbox" id="imageBtn" checked> Copy Image buttons</label>
+      <label class="row"><input type="checkbox" id="tableBtn" checked> Copy Table buttons</label>
+      <label class="row"><input type="checkbox" id="antiFp" checked> Anti-fingerprinting (clean copied text)</label>
+      <label class="row"><input type="checkbox" id="unlock" checked> Unlock copy protection</label>
+    </div>
+  </div>
+
+  <div class="preview-card">
+    <h2>Anki Search Query Preview</h2>
+    <div class="preview-tag" id="preview">tag:#AK_<span class="hl">Step1</span>_v*::#UWorld*::{qid}</div>
+  </div>
+
+  <div class="saved-banner" id="savedBanner">✓ Settings saved — takes effect immediately</div>
+</div>
+<script src="options.js"></script>
+</body>
+</html>
