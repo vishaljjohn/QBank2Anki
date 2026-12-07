@@ -26,9 +26,9 @@ When I miss a question, I want the Anki cards that cover it right away. QBank2An
 
 ## Install
 
-1. Download or clone this repo.
+1. Download the zip from the [latest release](https://github.com/vishaljjohn/QBank2Anki/releases/latest) and unzip it (or clone this repo).
 2. Open `chrome://extensions` and turn on **Developer mode** (top right).
-3. Click **Load unpacked** and pick this folder.
+3. Click **Load unpacked** and pick the unzipped `QBank2Anki` folder.
 4. Install AnkiConnect in Anki (Tools, Add-ons, Get Add-ons, paste the code above) and restart Anki.
 5. Let the question bank talk to AnkiConnect. In Anki go to Tools, Add-ons, select AnkiConnect, click **Config**, and add the site to `webCorsOriginList`, for example:
 
