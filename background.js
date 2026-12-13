@@ -22,6 +22,10 @@
 //                for the hover preview's deck menu
 //   ankiChangeDeck — move card ids to the deck named `deck` (changeDeck; Anki makes
 //                the deck if it doesn't exist)
+//   ankiNoteFields — one note's full field values (notesInfo), plus the names of the
+//                fields the hover preview shows as its text and its "Extra"
+//   ankiUpdateField — set one field of one note (updateNoteFields), for the hover
+//                preview's editor and its undo
 
 const ANKI_CONNECT_URL     = 'http://localhost:8765';
 const ANKI_CONNECT_VERSION = 6;
@@ -60,6 +64,8 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     case 'ankiSuspend': return reply(setSuspended(request.cards, request.suspend), sendResponse);
     case 'ankiDecks':   return reply(deckList(), sendResponse);
     case 'ankiChangeDeck': return reply(changeDeck(request.cards, request.deck), sendResponse);
+    case 'ankiNoteFields': return reply(noteFields(request.note), sendResponse);
+    case 'ankiUpdateField': return reply(updateField(request.note, request.field, request.value), sendResponse);
     default:           return false;
   }
 });
@@ -150,6 +156,31 @@ async function changeDeck(cards, deck) {
   if (!name) throw new Error('No deck given');
   await anki('changeDeck', { cards: ids, deck: name });
   return { cards: ids, deck: name };
+}
+
+// One note's fields, uncut: { fields: { name: html }, textField, extraField }.
+//   textField / extraField — the fields the preview shows as the note's text and as its
+//   "Extra" ('' when it has none of its own).
+async function noteFields(noteId) {
+  if (!Number.isSafeInteger(noteId) || noteId <= 0) throw new Error('No note given');
+  const [info] = await anki('notesInfo', { notes: [noteId] });
+  if (!info || !info.fields) throw new Error('Note not found — was it deleted?');
+  const fields = {};
+  for (const [name, f] of Object.entries(info.fields)) fields[name] = f?.value ?? '';
+  const { textField, extraField } = pickFields(info.fields);
+  return { fields, textField, extraField };
+}
+
+// Set one field of one note. Only a real note id, an existing field name and text go to Anki.
+async function updateField(noteId, field, value) {
+  if (!Number.isSafeInteger(noteId) || noteId <= 0) throw new Error('No note given');
+  if (typeof field !== 'string' || !field) throw new Error('No field given');
+  if (typeof value !== 'string') throw new Error('No text given');
+  const [info] = await anki('notesInfo', { notes: [noteId] });
+  if (!info || !info.fields) throw new Error('Note not found — was it deleted?');
+  if (!Object.prototype.hasOwnProperty.call(info.fields, field)) throw new Error(`The note has no "${field}" field`);
+  await anki('updateNoteFields', { note: { id: noteId, fields: { [field]: value } } });
+  return { note: noteId, field };
 }
 
 // ── Hover preview ───────────────────────────────────────────────────────────
@@ -300,7 +331,7 @@ async function fetchPreviewMany(items, filter = {}, maxAge = 0) {
 //   • its "Extra" / "Back Extra" field, or for a basic note its "Back" field
 //   • plus any "Image(s)" field, so its pictures show up too
 function pickFields(fields) {
-  const list  = Object.entries(fields).map(([name, f]) => ({ name: name.trim(), value: f?.value || '', order: f?.order ?? 0 }))
+  const list  = Object.entries(fields).map(([name, f]) => ({ key: name, name: name.trim(), value: f?.value || '', order: f?.order ?? 0 }))
                       .sort((a, b) => a.order - b.order);
   const has   = (f) => f.value.replace(/<br\s*\/?>|&nbsp;|\s/gi, '') !== '';
   const cloze = list.find((f) => /\{\{c\d+::/.test(f.value));
@@ -313,6 +344,8 @@ function pickFields(fields) {
     text:       cut(main?.value || ''),
     extra:      cut(extraHtml),
     extraLabel: extra ? extra.name : imgs.length ? imgs[0].name : '',
+    textField:  main?.key || '',
+    extraField: extra?.key || '',
   };
 }
 
@@ -633,3 +666,82 @@ function fetchImage(url, sendResponse) {
     .finally(() => clearTimeout(timeout));
   return true; // keep message channel open for async response
 }
+
+
+// ── Settings: saved on this computer, copied to Chrome sync in the background ──
+// Every setting is read from and saved to chrome.storage.local, which has no
+// write limits, so saving a setting can never fail. This worker copies changes to
+// chrome.storage.sync (for your other computers) at most once every 30 s, inside
+// the shared write budget (sync-budget.js), and brings in settings changed on your
+// other computers. If Chrome's sync write limit is ever reached, the copy simply
+// waits and tries again: nothing you see depends on it.
+importScripts('sync-budget.js');
+
+const SETTING_DEFAULTS = {
+  step: '1', showImages: true,
+  hoverPreview: true, previewStatus: 'all', previewFlags: [], previewOnlyReviewing: true, previewDelay: 150,
+  previewSortByFlag: false, previewFlagOrder: [1, 2, 3, 4, 5, 6, 7, 0],
+  strikeEnabled: true, strikeRestore: true, strikeReview: true, strikeClick: true, strikeNote: true, strikeSync: true,
+  strikeStyle: 'fade', strikeKeepDays: 365,
+  highlightSync: true,
+  copyEnabled: true, topBtn: true, eduBtn: true, choiceBtn: true, imageBtn: true, tableBtn: true, antiFp: true, unlock: true,
+};
+const SETTING_KEYS = Object.keys(SETTING_DEFAULTS);
+const SETTINGS_MOVED_KEY = 'qb2aSettingsLocal';   // settings have been copied from sync to local once
+const SETTINGS_ALARM = 'qb2a-settings-to-sync';
+const sameValue = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+// Once per computer: settings saved before this version lived only in sync.
+async function moveSettingsToLocal() {
+  const done = await chrome.storage.local.get(SETTINGS_MOVED_KEY);
+  if (done[SETTINGS_MOVED_KEY]) return;
+  let fromSync = {};
+  try { fromSync = await chrome.storage.sync.get(SETTING_KEYS); } catch (_) { /* nothing to bring */ }
+  const here = await chrome.storage.local.get(SETTING_KEYS);
+  const add = {};
+  for (const k of SETTING_KEYS) if (k in fromSync && !(k in here)) add[k] = fromSync[k];
+  await chrome.storage.local.set({ ...add, [SETTINGS_MOVED_KEY]: Date.now() });
+}
+
+function queueSettingsToSync(delayMs = 30000) {
+  chrome.alarms.create(SETTINGS_ALARM, { when: Date.now() + Math.max(30000, delayMs) });
+}
+
+// Send the settings that differ from sync's copy, in one write.
+async function settingsToSync() {
+  const [here, there] = await Promise.all([chrome.storage.local.get(SETTING_KEYS), chrome.storage.sync.get(SETTING_KEYS)]);
+  const diff = {};
+  for (const k of SETTING_KEYS) if (k in here && !sameValue(here[k], there[k])) diff[k] = here[k];
+  if (!Object.keys(diff).length) return;
+  const wait = await QB2ASyncBudget.reserve(1);
+  if (wait > 0) { queueSettingsToSync(wait); return; }
+  try {
+    await chrome.storage.sync.set(diff);
+  } catch (e) {
+    console.log('[QB2A] settings not copied to sync yet:', e?.message || e);
+    queueSettingsToSync(/PER_HOUR/.test(String(e?.message)) ? 15 * 60000 : 60000);
+  }
+}
+
+chrome.alarms.onAlarm.addListener((a) => {
+  if (a.name === SETTINGS_ALARM) settingsToSync().catch(() => queueSettingsToSync(60000));
+});
+
+chrome.storage.onChanged.addListener((changes, area) => {
+  const keys = Object.keys(changes).filter((k) => k in SETTING_DEFAULTS);
+  if (!keys.length) return;
+  if (area === 'local') { queueSettingsToSync(); return; }   // changed here: copy out later (rapid changes go together)
+  if (area === 'sync') {                                     // changed on another computer: use it here
+    chrome.storage.local.get(keys).then((here) => {
+      const take = {};
+      for (const k of keys) {
+        const v = changes[k].newValue;
+        if (v !== undefined && !sameValue(v, here[k])) take[k] = v;
+      }
+      if (Object.keys(take).length) chrome.storage.local.set(take);
+    });
+  }
+});
+
+chrome.runtime.onInstalled.addListener(() => { moveSettingsToLocal().then(() => queueSettingsToSync()); });
+chrome.runtime.onStartup.addListener(() => { moveSettingsToLocal().then(() => queueSettingsToSync()); });

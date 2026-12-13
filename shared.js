@@ -44,7 +44,7 @@
   try {
     // The saved settings arrive asynchronously, possibly after a site script has
     // already looked something up with the defaults — notify listeners if they differ.
-    chrome.storage.sync.get(DEFAULTS, (s) => {
+    chrome.storage.local.get(DEFAULTS, (s) => {   // settings live in local (background.js copies them to sync)
       if (!alive() || !s) return;
       const keys = Object.keys(DEFAULTS).filter((k) => k in s && !same(s[k], settings[k]));
       settings = { ...settings, ...s };
@@ -53,7 +53,7 @@
       settingsListeners.forEach((fn) => fn(keys));
     });
     chrome.storage.onChanged.addListener((changes, area) => {
-      if (!alive() || area !== 'sync') return;
+      if (!alive() || area !== 'local') return;
       const keys = Object.keys(changes).filter((k) => k in DEFAULTS);
       if (!keys.length) return;
       for (const k of keys) settings[k] = changes[k].newValue ?? DEFAULTS[k];

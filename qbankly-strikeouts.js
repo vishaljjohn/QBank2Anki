@@ -88,7 +88,7 @@
   // all, 512 items, ~120 writes a minute), so each question is a fixed 9-character
   // record in one of 450 items "qbs:<qid mod 450>":
   //   qid ÷ 450 (3 chars) · struck letters as bits (2) · minutes since 2024 (4)
-  // in a URL-safe base-64 alphabet — 10,000 questions ≈ 95 KB. All waiting changes
+  // in a URL-safe base-64 alphabet — 4,000 questions ≈ 40 KB (with the 450 keys), leaving room for highlight sync. All waiting changes
   // go out in one write. Past the cap (or Chrome's quota), the questions changed
   // longest ago leave sync; they stay on the computer that saved them.
   // When both copies differ, the newer wins (to the minute; a tie keeps this computer's).
@@ -96,12 +96,13 @@
   // anything older is ignored everywhere.
   const SYNC_PREFIX   = 'qbs:';
   const SYNC_BUCKETS  = 450;
-  const SYNC_CAP      = 10000;
+  const SYNC_CAP      = 4000;    // ~40 KB with the items' keys: highlight sync (qbankly-highlights.js) uses up to 50 KB of Chrome's 100 KB
   const SYNC_CAP_BYTES = SYNC_CAP * 9;   // past this many bytes in use there may be more than SYNC_CAP: count exactly
   const CLEARED_KEY   = 'qbsCleared';
-  const SYNC_FLUSH_MS = 2000;
+  const SYNC_FLUSH_MS = 15000;   // batch strikes: Chrome allows the extension only 1,800 sync writes an hour
   const SYNC_EPOCH    = Date.UTC(2024, 0, 1);
   const SYNC_RETRY_MS = 60000;                 // a failed write (e.g. over Chrome's write rate) is tried again
+  const SYNC_HOUR_RETRY_MS = 15 * 60000;       // ...later when it's the hourly quota
   const SYNC_MAX_QID  = 64 ** 3 * SYNC_BUCKETS;  // qid ÷ 450 must fit 3 characters; past that, this computer only
   const UPLOADED_KEY  = 'qbsUploaded';           // this computer's saved strike-outs have all been sent to sync
   const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
@@ -244,13 +245,25 @@
   function writeSync(items, retry, done, qids = []) {
     const ss = syncStore();
     if (!ss || !Object.keys(items).length) { done?.(!!ss); return; }
-    ss.set(items, () => {
+    // Shared budget across tabs (sync-budget.js): over it → the same write, later
+    const budget = globalThis.QB2ASyncBudget ? QB2ASyncBudget.reserve(1) : Promise.resolve(0);
+    budget.then((wait) => {
+      if (wait > 0) {
+        LOG('Sync: write budget used up, waiting', Math.round(wait / 1000), 's');
+        if (qids.length) setTimeout(() => qids.forEach(queueSync), wait);
+        else setTimeout(() => writeSync(items, retry, done, qids), wait);
+        return;
+      }
+      setNow();
+    });
+    const setNow = () => syncStore()?.set(items, () => {
       let err = null;
       try { err = chrome.runtime.lastError; } catch (_) { return; }
       if (!err) { done?.(true); return; }
       LOG('Sync write failed:', err.message);
-      if (retry) { trimSync(SYNC_CAP - 250, () => writeSync(items, false, done, qids)); return; }
-      if (qids.length) setTimeout(() => qids.forEach(queueSync), SYNC_RETRY_MS);
+      const rate = /MAX_WRITE_OPERATIONS/.test(err.message || '');
+      if (retry && !rate) { trimSync(SYNC_CAP - 250, () => writeSync(items, false, done, qids)); return; }   // trimming only helps with size, not write limits
+      if (qids.length) setTimeout(() => qids.forEach(queueSync), /PER_HOUR/.test(err.message || '') ? SYNC_HOUR_RETRY_MS : SYNC_RETRY_MS);
       done?.(false);
     });
   }
@@ -795,8 +808,9 @@
   try { chrome.storage.onChanged.addListener(onStorageChanged); } catch (_) { /* context gone */ }
   function onStorageChanged(changes, area) {
     if (!alive()) return;
-    if (area === 'sync') { onSyncChanged(changes); return onSettingsChanged(changes); }
+    if (area === 'sync') { onSyncChanged(changes); return; }
     if (area !== 'local') return;
+    onSettingsChanged(changes);   // settings live in local (background.js copies them to sync)
     let touched = false;
     for (const [k, ch] of Object.entries(changes)) {
       if (!k.startsWith(KEY('')) || !saved.has(k.slice(KEY('').length))) continue;
@@ -827,14 +841,18 @@
   }
 
   try {
-    chrome.storage.sync.get({ ...OPT_DEFAULTS, [CLEARED_KEY]: 0 }, (s) => {
+    chrome.storage.local.get(OPT_DEFAULTS, (s) => {
       if (!alive()) return;
-      clearedAt = s[CLEARED_KEY] || 0;
-      opts = {};
-      for (const k of Object.keys(OPT_DEFAULTS)) opts[k] = s[k];
-      schedule();
-      setTimeout(prune, 5000);       // off the page-load path
-      setTimeout(uploadAll, 7000);   // once per computer
+      const o = {};
+      for (const k of Object.keys(OPT_DEFAULTS)) o[k] = s[k];
+      chrome.storage.sync.get({ [CLEARED_KEY]: 0 }, (c) => {   // a "Clear" made on any computer
+        if (!alive()) return;
+        clearedAt = c?.[CLEARED_KEY] || 0;
+        opts = o;
+        schedule();
+        setTimeout(prune, 5000);       // off the page-load path
+        setTimeout(uploadAll, 7000);   // once per computer
+      });
     });
   } catch (_) { /* context gone */ }
 })();

@@ -4,11 +4,13 @@ const COPY_DEFAULTS = { copyEnabled: true, topBtn: true, eduBtn: true, choiceBtn
 // Strike-out memory (qbankly-strikeouts.js). Checkboxes and selects; each element's id is its key.
 const STRIKE_CHECKS  = { strikeEnabled: true, strikeRestore: true, strikeReview: true, strikeClick: true, strikeNote: true, strikeSync: true };
 const STRIKE_SELECTS = { strikeStyle: 'fade', strikeKeepDays: 365 };
+// Highlight sync (qbankly-highlights.js + qbankly-highlights-page.js). Checkbox id = key.
+const HIGHLIGHT_CHECKS = { highlightSync: true };
 // Hover preview (preview.js) — must match shared.js DEFAULTS.
 const DEFAULT_FLAG_ORDER = [1, 2, 3, 4, 5, 6, 7, 0];
 const PREVIEW_DEFAULTS = { hoverPreview: true, previewStatus: 'all', previewFlags: [], previewOnlyReviewing: true, previewDelay: 150,
                            previewSortByFlag: false, previewFlagOrder: DEFAULT_FLAG_ORDER };
-const DEFAULTS = { step: '1', showImages: true, ...PREVIEW_DEFAULTS, ...STRIKE_CHECKS, ...STRIKE_SELECTS, ...COPY_DEFAULTS };
+const DEFAULTS = { step: '1', showImages: true, ...PREVIEW_DEFAULTS, ...STRIKE_CHECKS, ...STRIKE_SELECTS, ...HIGHLIGHT_CHECKS, ...COPY_DEFAULTS };
 let saveTimer;
 
 function stepLabel(s) {
@@ -27,7 +29,9 @@ function syncSelected(step) {
 }
 
 function save(patch) {
-  chrome.storage.sync.set(patch, () => {
+  chrome.storage.local.set(patch, () => {   // copied to Chrome sync later by background.js
+    const err = chrome.runtime.lastError;
+    if (err) { alert('Not saved: ' + err.message); return; }
     const banner = document.getElementById('savedBanner');
     banner.classList.add('show');
     clearTimeout(saveTimer);
@@ -54,6 +58,7 @@ function render(settings) {
   for (const key of Object.keys(STRIKE_CHECKS))  document.getElementById(key).checked = settings[key];
   for (const key of Object.keys(STRIKE_SELECTS)) document.getElementById(key).value   = String(settings[key]);
   syncStrikeSub();
+  for (const key of Object.keys(HIGHLIGHT_CHECKS)) document.getElementById(key).checked = settings[key];
   for (const key of Object.keys(COPY_DEFAULTS)) document.getElementById(key).checked = settings[key];
   syncCopySub();
   renderPreview(settings);
@@ -167,12 +172,12 @@ function setFlags(list) {
 document.getElementById('flagsAny').addEventListener('click', () => setFlags([]));
 document.getElementById('flagsFlagged').addEventListener('click', () => setFlags([1, 2, 3, 4, 5, 6, 7]));
 
-chrome.storage.sync.get(DEFAULTS, render);
+chrome.storage.local.get(DEFAULTS, render);
 
 // Keep this page in step with changes made from the popup while it is open.
 chrome.storage.onChanged.addListener((changes, area) => {
-  if (area !== 'sync' || !Object.keys(changes).some(k => k in DEFAULTS)) return;
-  chrome.storage.sync.get(DEFAULTS, render);
+  if (area !== 'local' || !Object.keys(changes).some(k => k in DEFAULTS)) return;
+  chrome.storage.local.get(DEFAULTS, render);
 });
 
 // Copy tools: each checkbox's id is its storage key.
@@ -191,6 +196,10 @@ for (const key of Object.keys(STRIKE_CHECKS)) {
     if (key === 'strikeEnabled') syncStrikeSub();
     save({ [key]: el.checked });
   });
+}
+for (const key of Object.keys(HIGHLIGHT_CHECKS)) {
+  const el = document.getElementById(key);
+  el.addEventListener('change', () => save({ [key]: el.checked }));
 }
 for (const key of Object.keys(STRIKE_SELECTS)) {
   const el = document.getElementById(key);
@@ -217,13 +226,39 @@ document.getElementById('strikeClear').addEventListener('click', () => {
   if (!confirm('Delete all saved strike-outs? Their strike-outs will no longer show when you review those tests.')) return;
   chrome.storage.local.get(null, (all) => {
     chrome.storage.local.remove(Object.keys(all).filter(k => k.startsWith(STRIKE_KEY)), () => {
+      showStrikeCount();
+      // Your other computers' copy: one write (Chrome limits sync writes, not items)
       chrome.storage.sync.get(null, (sync) => {
-        chrome.storage.sync.remove(Object.keys(sync).filter(k => k.startsWith(SYNC_PREFIX)), () => {
-          chrome.storage.sync.set({ qbsCleared: Date.now() }, showStrikeCount);
+        const wipe = { qbsCleared: Date.now() };
+        for (const k of Object.keys(sync || {})) if (k.startsWith(SYNC_PREFIX)) wipe[k] = '';
+        chrome.storage.sync.set(wipe, () => {
+          if (chrome.runtime.lastError) alert('Cleared on this computer. Chrome sync is busy, so your other computers keep theirs for now: clear again later.');
         });
       });
     });
   });
+});
+
+
+// ── Synced highlights: count ───────────────────────────────────────────────
+// qbankly-highlights.js keeps them in chrome.storage.sync items qbh:<n> as
+// { o: [...], r: { id: [..] (a highlight) | number (a deletion) } }.
+function showHighlightCount() {
+  chrome.storage.sync.get(null, (all) => {
+    let n = 0, bytes = 0;
+    for (const [k, v] of Object.entries(all || {})) {
+      if (!k.startsWith('qbh:') || !v?.r) continue;
+      n += Object.values(v.r).filter(Array.isArray).length;
+      bytes += new TextEncoder().encode(k + JSON.stringify(v)).length;
+    }
+    document.getElementById('highlightCount').textContent = n
+      ? `${n} highlight${n === 1 ? '' : 's'} in Chrome sync (${Math.round(bytes / 1024)} KB of 50 KB)`
+      : 'No highlights in Chrome sync yet';
+  });
+}
+showHighlightCount();
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === 'sync' && Object.keys(changes).some(k => k.startsWith('qbh:'))) showHighlightCount();
 });
 
 showStrikeCount();

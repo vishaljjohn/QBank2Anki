@@ -1,6 +1,6 @@
 // QBank2Anki — popup
 
-const DEFAULTS = { step: '1', showImages: true, hoverPreview: true, previewStatus: 'all', strikeEnabled: true, copyEnabled: true };
+const DEFAULTS = { step: '1', showImages: true, hoverPreview: true, previewStatus: 'all', strikeEnabled: true, highlightSync: true, copyEnabled: true };
 let currentStep = '1';
 let savedTimer;
 
@@ -19,11 +19,14 @@ function setActive(value) {
   );
 }
 
-// Saved immediately: the popup is torn down the moment it closes, so a delayed
-// save could be lost if you pick a Step and click away straight after.
+// Saved immediately, to this computer's storage (no write limits): the background
+// worker copies settings to Chrome sync for your other computers later.
 function save(patch) {
-  chrome.storage.sync.set(patch, () => {
+  chrome.storage.local.set(patch, () => {
     const el = document.getElementById('saved');
+    const err = chrome.runtime.lastError;
+    clearTimeout(savedTimer);
+    if (err) { el.textContent = '⚠ Not saved: ' + err.message; return; }
     el.textContent = '✓ Saved';
     clearTimeout(savedTimer);
     savedTimer = setTimeout(() => { el.textContent = ''; }, 1800);
@@ -45,6 +48,9 @@ showImages.addEventListener('change', () => save({ showImages: showImages.checke
 const strikeEnabled = document.getElementById('strikeEnabled');
 strikeEnabled.addEventListener('change', () => save({ strikeEnabled: strikeEnabled.checked }));
 
+const highlightSync = document.getElementById('highlightSync');
+highlightSync.addEventListener('change', () => save({ highlightSync: highlightSync.checked }));
+
 const copyEnabled = document.getElementById('copyEnabled');
 copyEnabled.addEventListener('change', () => save({ copyEnabled: copyEnabled.checked }));
 
@@ -60,13 +66,14 @@ document.getElementById('moreSettings').addEventListener('click', (e) => {
   chrome.runtime.openOptionsPage();
 });
 
-chrome.storage.sync.get(DEFAULTS, ({ step, showImages: show, strikeEnabled: strike, copyEnabled: copy, hoverPreview: hover, previewStatus: status }) => {
+chrome.storage.local.get(DEFAULTS, ({ step, showImages: show, strikeEnabled: strike, highlightSync: hl, copyEnabled: copy, hoverPreview: hover, previewStatus: status }) => {
   hoverPreview.checked = hover;
   previewStatus.value = status;
   previewStatus.disabled = !hover;
   currentStep = step;
   showImages.checked = show;
   strikeEnabled.checked = strike;
+  highlightSync.checked = hl;
   copyEnabled.checked = copy;
   setActive(currentStep);
   updatePreview();

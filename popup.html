@@ -66,7 +66,7 @@
     .mini { display: block; margin: 6px 0 0 21px; font: inherit; font-size: 11px; padding: 2px 4px;
             border: 1px solid #dadce0; border-radius: 5px; background: #fff; color: #202124; cursor: pointer; }
     .mini:disabled { opacity: .45; cursor: default; }
-    .more { display: block; margin: 5px 0 0 21px; font-size: 11px; color: #1558d6; text-decoration: none; }
+    .more { display: block; margin-top: 10px; text-align: center; font-size: 12px; color: #1558d6; text-decoration: none; }
     .more:hover { text-decoration: underline; }
 
     .preview {
@@ -135,7 +135,6 @@
       <option value="unsuspended">Unsuspended only</option>
       <option value="suspended">Suspended only</option>
     </select>
-    <a href="#" id="moreSettings" class="more">Flag filter &amp; more settings…</a>
   </div>
 
   <div class="section">
@@ -143,6 +142,14 @@
     <label class="toggle">
       <input type="checkbox" id="strikeEnabled" checked>
       Remember QBankly strike-outs
+    </label>
+  </div>
+
+  <div class="section">
+    <h2>Highlights</h2>
+    <label class="toggle">
+      <input type="checkbox" id="highlightSync" checked>
+      Sync QBankly highlights
     </label>
   </div>
 
@@ -158,6 +165,8 @@
     <p>Anki query</p>
     <code id="preview">tag:#AK_<span class="hl">Step1</span>_v*::#UWorld*::{qid}</code>
   </div>
+
+  <a href="#" id="moreSettings" class="more">More settings…</a>
 
   <div class="saved" id="saved"></div>
 

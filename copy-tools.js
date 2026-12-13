@@ -1061,7 +1061,7 @@
     }
   }
 
-  chrome.storage.sync.get(DEFAULTS, (stored) => {
+  chrome.storage.local.get(DEFAULTS, (stored) => {   // settings live in local (background.js copies them to sync)
     SETTINGS = Object.assign({}, DEFAULTS, stored);
     enabled = SETTINGS.copyEnabled;
     applySettings();
@@ -1070,7 +1070,7 @@
 
   // Live updates from the popup / options page.
   chrome.storage.onChanged.addListener((changes, area) => {
-    if (area !== 'sync') return;
+    if (area !== 'local') return;
     let touched = false;
     for (const key of Object.keys(DEFAULTS)) {
       if (key in changes) { SETTINGS[key] = changes[key].newValue ?? DEFAULTS[key]; touched = true; }

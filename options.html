@@ -178,7 +178,7 @@
       Remember the answer choices I strike out on QBankly
     </label>
     <p class="hint">QBankly forgets which choices you struck out (with "ab") once you leave a question. With this on, they come back when you return to the question during the test, and when you review it afterwards ("Review in test mode" or the report's Question Review). In review, click a choice to strike it out or restore it. Turning this off keeps what was already saved, for when you turn it back on.</p>
-    <p class="hint">Syncing uses Chrome sync, so it works between computers signed in to the same Chrome profile with sync on. It holds up to 10,000 questions; past that, the ones you changed longest ago stay only on the computer that saved them.</p>
+    <p class="hint">Syncing uses Chrome sync, so it works between computers signed in to the same Chrome profile with sync on. It holds the 4,000 questions you changed most recently (leaving room for highlight sync); past that, the ones you changed longest ago stay only on the computer that saved them.</p>
     <div class="sub" id="strikeSub">
       <label class="row"><input type="checkbox" id="strikeRestore" checked> Put strike-outs back when I return to a question during the test</label>
       <label class="row"><input type="checkbox" id="strikeReview" checked> Show my strike-outs when reviewing</label>
@@ -206,6 +206,16 @@
         <span id="strikeCount"></span>
       </div>
     </div>
+  </div>
+
+  <div class="card">
+    <h2>Highlight sync</h2>
+    <label class="row">
+      <input type="checkbox" id="highlightSync" checked>
+      Sync my QBankly highlights between my computers (Chrome sync)
+    </label>
+    <p class="hint">QBankly's "Quick Highlight" keeps highlights only in the browser you made them in. With this on, they're copied between your computers through Chrome sync, like strike-outs, with their colours, and changes and deletions follow too. Nothing is sent to QBankly. Highlights from your other computer show on questions you open next (or after a refresh). Chrome sync is small: the newest few hundred highlights sync; older ones stay on the computer that made them.</p>
+    <p class="hint" id="highlightCount"></p>
   </div>
 
   <div class="card">

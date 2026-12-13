@@ -102,6 +102,10 @@
                          transition: background .12s; }
     .head .acts button:hover:not(:disabled) { background: rgba(255,255,255,.3); }
     .head .acts button:disabled { opacity: .55; cursor: default; }
+    .head .undo { font: inherit; font-size: 11px; font-weight: 650; padding: 2px 9px; border-radius: 7px; cursor: pointer;
+                  white-space: nowrap; color: #1558d6; background: #fff; border: 1px solid #fff; transition: filter .12s; }
+    .head .undo:hover:not(:disabled) { filter: brightness(.95); }
+    .head .undo:disabled { opacity: .55; cursor: default; }
 
     /* Stats + filter bar */
     .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 7px 14px; flex: 0 0 auto;
@@ -185,6 +189,24 @@
     .dmenu .dmsg { padding: 8px 10px; font-size: 11.5px; color: #8a94a6; }
     .dmenu .dmsg.ferr { color: #b3261e; }
 
+    /* Editor (⌘/Ctrl-click the text or the Extra) */
+    .edit { margin: 2px 0 0; cursor: default; }
+    .edit .elabel { font-size: 10.5px; font-weight: 650; letter-spacing: .4px; text-transform: uppercase; color: #8a94a6; margin-bottom: 4px; }
+    .edit textarea { display: block; width: 100%; min-height: 64px; max-height: 260px; resize: vertical; box-sizing: border-box;
+                     font: 12.5px/1.5 -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #1f2937;
+                     padding: 7px 9px; border: 1px solid #bcd0f3; border-radius: 8px; background: #fbfcfe; outline: none;
+                     box-shadow: 0 0 0 3px rgba(21,88,214,.10); }
+    .edit textarea:disabled { opacity: .6; }
+    .edit .ebar { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
+    .edit .ehint { font-size: 10.5px; color: #98a1b0; margin-right: auto; }
+    .edit .ehint.ferr { color: #b3261e; }
+    .edit button { font: inherit; font-size: 11px; font-weight: 650; padding: 3px 10px; border-radius: 7px; cursor: pointer; white-space: nowrap; }
+    .edit .ecancel { color: #5b6576; background: #fff; border: 1px solid #d9dfe8; }
+    .edit .ecancel:hover:not(:disabled) { background: #f3f5f9; }
+    .edit .esave { color: #fff; background: linear-gradient(135deg, #1558d6, #2b6ff0); border: 0; box-shadow: 0 1px 2px rgba(21,88,214,.35); }
+    .edit .esave:hover:not(:disabled) { filter: brightness(1.07); }
+    .edit button:disabled { opacity: .5; cursor: default; }
+
     /* Extra */
     details.extra { margin-top: 6px; font-size: 12.5px; color: #374151; }
     details.extra summary { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; list-style: none; user-select: none;
@@ -246,6 +268,15 @@
   let lastAttached = null;      // { btn, qid } — the newest button, to prefetch again after a settings change
   let openTimer = null, closeTimer = null, watchTimer = null;
   let token = 0;                // bumps on every show/hide so stale replies are ignored
+  let curParts = null;          // the open popup's parts
+  const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent || '');
+  const MOD = IS_MAC ? '\u2318' : 'Ctrl+';
+
+  // Undo: the edits and deck moves made from the popup on this page, newest last.
+  //   { kind: 'edit', noteId, field, which, before, after, label }
+  //   { kind: 'deck', moves: [{ cardId, deck }]  (where each card was), noteId, label }
+  const undoStack = [];
+  const MAX_UNDO  = 50;
 
   // ── Helpers ───────────────────────────────────────────────────────────────
   function el(tag, className, text) {
@@ -674,8 +705,11 @@
     const sum  = el('span', 'sum');
     const acts = el('span', 'acts');
     acts.hidden = true;
+    const undo = el('button', 'undo', '\u21B6 Undo');
+    undo.hidden = true;
+    undo.addEventListener('click', (e) => { e.stopPropagation(); undoLast(); });
     const right = el('span', 'right');
-    right.append(sum, acts);
+    right.append(sum, acts, undo);
     head.append(el('span', 'title', 'Anki cards'), el('span', 'qid', qid), right);
     const bar = el('div', 'bar');
     bar.hidden = true;
@@ -686,7 +720,9 @@
     pop.addEventListener('mouseenter', cancelClose);
     pop.addEventListener('mouseleave', scheduleClose);
     root.appendChild(pop);
-    return { qid, head, sum, acts, bar, body, foot, busy: false };
+    curParts = { qid, head, sum, acts, undo, bar, body, foot, busy: false };
+    refreshUndo();
+    return curParts;
   }
 
   function showMsg(parts, nodes, cls = '') {
@@ -729,6 +765,7 @@
   function renderCards(parts, data, s, query) {
     parts.data = data;
     parts.query = query;
+    if (parts.editing && !data.notes?.some((n) => n.noteId === parts.editing.noteId)) parts.editing = null;
     const isFiltered = filtered(s);
     parts.sum.textContent = isFiltered ? `${data.matched} of ${plural(data.total, 'card')}` : plural(data.total, 'card');
 
@@ -756,6 +793,7 @@
     const nSusp    = cards.filter((c) => c.queue === -1).length;
     renderBar(parts, s, { active: cards.length - nSusp, susp: nSusp });
     renderActs(parts, cards);
+    refreshUndo();
 
     parts.body.replaceChildren();
     const textBoxes = [];
@@ -766,11 +804,12 @@
     }
     parts.body.scrollTop = scroll;
     textBoxes.forEach(loadImages);
+    if (parts.editing && !parts.body.querySelector('.edit')) { parts.editing = null; refreshUndo(); }   // the note is gone
 
     // Footer
     parts.foot.replaceChildren();
     const more = data.matched > data.shown ? ` · first ${data.shown} shown` : '';
-    const info = el('span', null, `Click a note to open it in Anki${more}`);
+    const info = el('span', null, `Click a note to open it in Anki · ${MOD}click to edit${more}`);
     const open = el('button', null, isFiltered ? `Open ${data.matched} in Anki` : 'Open all in Anki');
     open.addEventListener('click', (e) => { e.stopPropagation(); browse(parts, query); });
     parts.foot.append(info, open);
@@ -829,9 +868,16 @@
   // Move a note's cards to another deck: show it at once, then re-check with Anki.
   //   Only the cards not already in that deck are sent.
   function moveToDeck(parts, note, deck) {
-    const ids = note.cards.filter((c) => (c.deck || note.deck) !== deck).map((c) => c.cardId);
+    const moving = note.cards.filter((c) => (c.deck || note.deck) !== deck);
+    const ids = moving.map((c) => c.cardId);
     if (!ids.length || !deck) return;
-    applyChange(parts, { action: 'ankiChangeDeck', cards: ids, deck }, (data) => {
+    const moves = moving.map((c) => ({ cardId: c.cardId, deck: c.deck || note.deck }));
+    const run = () => send({ action: 'ankiChangeDeck', cards: ids, deck }).then((r) => {
+      pushUndo({ kind: 'deck', noteId: note.noteId, moves,
+                 label: `move of ${plural(ids.length, 'card')} to ${deck.split('::').pop()}` });
+      return r;
+    });
+    applyChange(parts, run, (data) => {
       rememberDeck(deck);
       for (const n of data.notes) {
         if (n.noteId !== note.noteId) continue;
@@ -844,6 +890,7 @@
 
   // Send a change to Anki; on success apply it to a copy of the shown data with
   // mutate(data), show that, and re-check with Anki.
+  //   msg — a message for the background script, or a function that does the change
   function applyChange(parts, msg, mutate, failText) {
     if (parts.busy || !parts.data) return;
     const my = token;
@@ -851,15 +898,18 @@
     const s = getSettings();
     parts.busy = true;
     parts.deckMenu = null;
-    for (const b of pop?.querySelectorAll('.acts button, .sbtn, .deck') || []) b.disabled = true;
+    for (const b of pop?.querySelectorAll('.acts button, .sbtn, .deck, .undo, .edit button, .edit textarea') || []) b.disabled = true;
     pop?.querySelectorAll('.dmenu').forEach((m) => m.remove());
     if (pop && !pop.matches(':hover')) scheduleClose();   // the mouse left while the deck search had focus
-    send(msg).then(() => {
+    (typeof msg === 'function' ? msg() : send(msg)).then(() => {
       const data = structuredClone(parts.data);
       mutate(data);
       parts.busy = false;
       remember(parts.query, Date.now(), data);   // reopening right away must not show the old state
-      if (live()) { renderCards(parts, data, s, parts.query); position(); }
+      if (live()) {
+        renderCards(parts, data, s, parts.query); position();
+        if (!pop.matches(':hover')) scheduleClose();   // e.g. saved with ⌘Enter, the mouse elsewhere
+      }
       // A fetch started before the change could answer with the old state — wait it out.
       const query = parts.query;
       (inflight.get(query) || Promise.resolve()).catch(() => {})
@@ -999,13 +1049,17 @@
 
   function noteRow(parts, note, suspended, openNotes, textBoxes) {
     const row = el('div', 'note' + (suspended ? ' susp' : ''));
-    row.title = 'Open this note in Anki';
+    row.title = `Open this note in Anki\n${MOD}click the text or the Extra to edit it`;
     const onOrds = new Set(note.cards.map((c) => c.ord + 1));
     const text = richText('text', note.text || '(empty)', onOrds);
     textBoxes.push(text);
-    row.append(text);
+    const editing = parts.editing?.noteId === note.noteId ? parts.editing : null;
+    row.append(editing?.which === 'text' ? editorEl(parts, editing) : text);
+    editHooks(parts, note, text, 'text');
 
-    if (note.extra) {
+    if (editing?.which === 'extra') {
+      row.append(editorEl(parts, editing));
+    } else if (note.extra) {
       const det = el('details', 'extra');
       det._noteId = note.noteId;
       const body = richText('extra-body', note.extra, new Set());
@@ -1013,6 +1067,7 @@
       if (body._imgs.length) sum.append(el('span', 'n', `· ${plural(body._imgs.length, 'image')}`));
       det.append(sum, body);
       det.addEventListener('click', (e) => e.stopPropagation());   // expanding isn't "open in Anki"
+      editHooks(parts, note, det, 'extra');
       det.addEventListener('toggle', () => { if (det.open) { loadImages(body); requestAnimationFrame(position); } });
       if (openNotes.has(note.noteId)) det.open = true;
       row.append(det);
@@ -1067,6 +1122,184 @@
       browse(parts, `nid:${note.noteId}`);
     });
     return row;
+  }
+
+  // ── Editing a note ────────────────────────────────────────────────────────
+  // ⌘-click (Mac) / Ctrl-click the note's text or its Extra: a text box with the
+  // field's HTML ({{c1::…}} clozes and all; line breaks shown as new lines), and a
+  // Save button under it. ⌘/Ctrl+Enter saves, Escape cancels. The full field is read
+  // from Anki first, so nothing cut from the preview is lost.
+  //   parts.editing = { noteId, which: 'text' | 'extra', field, before, value, nl, error }
+  function editHooks(parts, note, target, which) {
+    const go = (e) => { e.preventDefault(); e.stopPropagation(); startEdit(parts, note, which); };
+    target.addEventListener('click', (e) => { if (IS_MAC ? e.metaKey : e.ctrlKey) go(e); }, true);
+    // On a Mac, Ctrl-click is a right-click: take that too.
+    target.addEventListener('contextmenu', (e) => { if (IS_MAC && e.ctrlKey) go(e); });
+  }
+
+  function startEdit(parts, note, which) {
+    if (parts.busy || !parts.data) return;
+    const cur = parts.editing;
+    if (cur) {
+      if (cur.noteId === note.noteId && cur.which === which) { focusEditor(); return; }
+      if (cur.value !== null && cur.value !== cur.shown) { focusEditor(); return; }   // unsaved changes elsewhere
+    }
+    for (const m of parts.body.querySelectorAll('.dmenu')) m._close();
+    cancelClose();
+    const ed = { noteId: note.noteId, which, field: null, before: null, value: null, shown: null, nl: false, error: null };
+    parts.editing = ed;
+    redraw(parts);
+    send({ action: 'ankiNoteFields', note: note.noteId }).then((r) => {
+      if (parts.editing !== ed) return;
+      const field = which === 'text' ? r?.textField : r?.extraField;
+      if (!field || typeof r.fields?.[field] !== 'string') {
+        ed.error = which === 'extra' ? 'This note has no Extra field of its own to edit.' : 'Could not find this note’s text field.';
+      } else {
+        ed.field  = field;
+        ed.before = r.fields[field];
+        ed.nl     = !ed.before.includes('\n');   // show <br> as new lines only when that comes back unchanged
+        ed.value  = ed.shown = ed.nl ? ed.before.replace(/<br\s*\/?>/gi, '\n') : ed.before;
+      }
+      redrawEditor(parts);
+      focusEditor(true);
+    }, (e) => {
+      if (parts.editing !== ed) return;
+      ed.error = 'Could not load the note — is Anki open?';
+      ed.errTitle = e.message;
+      redrawEditor(parts);
+    });
+  }
+
+  function editorEl(parts, ed) {
+    const box = el('div', 'edit');
+    for (const t of ['click', 'mousedown', 'dblclick', 'contextmenu']) box.addEventListener(t, (e) => e.stopPropagation());
+    box.append(el('div', 'elabel', ed.field ? `Editing ${ed.field.trim()}` : 'Editing'));
+    const ta = el('textarea');
+    ta.spellcheck = true;
+    const loading = ed.value === null;
+    ta.value = loading ? (ed.error ? '' : 'Loading\u2026') : ed.value;
+    ta.disabled = loading || parts.busy;
+    ta.addEventListener('input', () => { ed.value = ta.value; fit(ta); });
+    ta.addEventListener('keydown', (e) => {
+      e.stopPropagation();   // keep the qbank's shortcuts out
+      if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); saveEdit(parts); }
+    });
+    for (const t of ['keyup', 'keypress']) ta.addEventListener(t, (e) => e.stopPropagation());
+    const bar = el('div', 'ebar');
+    const hint = el('span', 'ehint' + (ed.error ? ' ferr' : ''), ed.error || `${MOD}Enter to save \u00B7 Esc to cancel`);
+    if (ed.errTitle) hint.title = ed.errTitle;
+    const cancel = el('button', 'ecancel', 'Cancel');
+    cancel.disabled = parts.busy;
+    cancel.addEventListener('click', () => cancelEdit(parts));
+    const save = el('button', 'esave', 'Save');
+    save.disabled = loading || parts.busy;
+    save.addEventListener('click', () => saveEdit(parts));
+    bar.append(hint, cancel, save);
+    box.append(ta, bar);
+    box._ta = ta;
+    requestAnimationFrame(() => fit(ta));
+    return box;
+  }
+
+  function fit(ta) {
+    if (!ta.isConnected) return;
+    ta.style.height = 'auto';
+    ta.style.height = Math.min(260, ta.scrollHeight + 2) + 'px';
+    position();
+  }
+
+  function redraw(parts) {
+    if (parts.data && pop) { renderCards(parts, parts.data, getSettings(), parts.query); position(); }
+  }
+  function redrawEditor(parts) {
+    const old = parts.body.querySelector('.edit');
+    if (old && parts.editing) old.replaceWith(editorEl(parts, parts.editing));
+    else redraw(parts);
+  }
+  function focusEditor(toEnd) {
+    const ta = pop?.querySelector('.edit textarea');
+    if (!ta || ta.disabled) return;
+    ta.focus();
+    if (toEnd) ta.setSelectionRange(ta.value.length, ta.value.length);
+    requestAnimationFrame(() => ta.closest('.edit')?.scrollIntoView({ block: 'nearest' }));
+  }
+
+  function cancelEdit(parts) {
+    if (!parts.editing || parts.busy) return;
+    parts.editing = null;
+    redraw(parts);
+    if (pop && !pop.matches(':hover')) scheduleClose();
+  }
+
+  function saveEdit(parts) {
+    const ed = parts.editing;
+    if (!ed || ed.field === null || ed.value === null || parts.busy) return;
+    const after = ed.nl ? ed.value.replace(/\r?\n/g, '<br>') : ed.value;
+    if (after === ed.before) { cancelEdit(parts); return; }
+    const run = () => send({ action: 'ankiUpdateField', note: ed.noteId, field: ed.field, value: after }).then((r) => {
+      pushUndo({ kind: 'edit', noteId: ed.noteId, field: ed.field, which: ed.which, before: ed.before, after,
+                 label: `edit of ${ed.field.trim()}` });
+      if (parts.editing === ed) parts.editing = null;
+      return r;
+    });
+    applyChange(parts, run, (data) => {
+      if (ed.which !== 'text') return;   // the Extra shown may join several fields: the re-check brings it
+      for (const n of data.notes) if (n.noteId === ed.noteId) n.text = after;
+    }, 'Could not save — is Anki open? (Close the note in Anki’s Browser if it’s open there.)');
+  }
+
+  // ── Undo ──────────────────────────────────────────────────────────────────
+  function pushUndo(op) {
+    undoStack.push(op);
+    if (undoStack.length > MAX_UNDO) undoStack.shift();
+    refreshUndo();
+  }
+
+  function refreshUndo() {
+    const b = curParts?.undo;
+    if (!b) return;
+    const op = undoStack[undoStack.length - 1];
+    b.hidden = !op;
+    b.disabled = !!curParts.busy || !!curParts.editing;
+    b.title = op ? `Undo the ${op.label} (${MOD}Z)` : '';
+  }
+
+  // Put back what the newest edit or deck move changed.
+  function undoLast() {
+    const parts = curParts;
+    const op = undoStack[undoStack.length - 1];
+    if (!op || !parts || !pop || parts.busy || parts.editing) return;
+    const run = () => undoOp(op).then(() => {
+      const i = undoStack.lastIndexOf(op);
+      if (i >= 0) undoStack.splice(i, 1);
+      cache.clear();   // other questions' saved previews may show the note too
+      refreshUndo();
+    });
+    const mutate = (data) => {
+      for (const n of data.notes) {
+        if (op.kind === 'edit' && n.noteId === op.noteId && op.which === 'text') n.text = op.before;
+        if (op.kind === 'deck') {
+          const was = new Map(op.moves.map((m) => [m.cardId, m.deck]));
+          for (const c of n.cards) if (was.has(c.cardId)) c.deck = was.get(c.cardId);
+          if (n.cards.some((c) => was.has(c.cardId))) n.deck = n.cards[0].deck;
+        }
+      }
+    };
+    const fail = 'Could not undo — is Anki open?';
+    if (parts.data) { applyChange(parts, run, mutate, fail); return; }
+    // Nothing listed here (a message is showing): just do it.
+    parts.busy = true; refreshUndo();
+    run().catch((e) => { parts.undo.title = `${fail}\n${e.message}`; })
+      .finally(() => { parts.busy = false; refreshUndo(); });
+  }
+
+  function undoOp(op) {
+    if (op.kind === 'edit') return send({ action: 'ankiUpdateField', note: op.noteId, field: op.field, value: op.before });
+    // Deck move: each card back to the deck it came from, one call per deck.
+    const byDeck = new Map();
+    for (const m of op.moves) byDeck.set(m.deck, [...(byDeck.get(m.deck) || []), m.cardId]);
+    decksAt = 0;
+    return [...byDeck].reduce((p, [deck, cards]) => p.then(() => send({ action: 'ankiChangeDeck', cards, deck })), Promise.resolve());
   }
 
   function browse(parts, query) {
@@ -1164,6 +1397,7 @@
     lightbox = null;
     if (curBtn) restoreTip(curBtn);
     curBtn = null;
+    curParts = null;
     pop?.remove();
     pop = null;
   }
@@ -1183,6 +1417,7 @@
     clearTimeout(openTimer); openTimer = null;
     if (lightbox) return;   // an enlarged image covers everything; it closes first
     if (host?.shadowRoot?.activeElement?.closest?.('.dmenu')) return;   // typing a deck name; closes when it loses focus
+    if (curParts?.editing) return;   // editing a note: stays until it's saved or cancelled
     clearTimeout(closeTimer);
     closeTimer = setTimeout(hide, CLOSE_GRACE_MS);
   }
@@ -1194,21 +1429,38 @@
     window.addEventListener('scroll', position, { passive: true, capture: true });
     window.addEventListener('resize', position, { passive: true });
     window.addEventListener('keydown', onKey, true);
-    window.addEventListener('blur', hide);
+    window.addEventListener('blur', onBlur);
     watchTimer = setInterval(() => { if (!alive() || !curBtn?.isConnected) hide(); }, 400);
   }
   function stopWatch() {
     window.removeEventListener('scroll', position, { capture: true });
     window.removeEventListener('resize', position);
     window.removeEventListener('keydown', onKey, true);
-    window.removeEventListener('blur', hide);
+    window.removeEventListener('blur', onBlur);
     clearInterval(watchTimer); watchTimer = null;
   }
+  function onBlur() { if (!curParts?.editing) hide(); }   // switching apps mid-edit keeps the edit
+
   function onKey(e) {
-    if (e.key !== 'Escape' || !pop) return;
+    if (!pop) return;
+    // ⌘Z / Ctrl+Z: undo the last edit or deck move — unless you're typing somewhere,
+    // where it undoes your typing as usual.
+    if ((IS_MAC ? e.metaKey : e.ctrlKey) && !e.shiftKey && !e.altKey && (e.key === 'z' || e.key === 'Z')) {
+      const t = e.composedPath?.()[0] || e.target;
+      if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName || ''))) return;
+      if (!undoStack.length || !curParts || curParts.editing) return;
+      e.preventDefault();
+      e.stopPropagation();
+      undoLast();
+      return;
+    }
+    if (e.key !== 'Escape') return;
     e.stopPropagation();
     const menu = pop.querySelector('.dmenu');
-    if (lightbox) closeLightbox(); else if (menu) menu._close(); else hide();
+    if (lightbox) closeLightbox();
+    else if (menu) menu._close();
+    else if (curParts?.editing) { e.preventDefault(); cancelEdit(curParts); }
+    else hide();
   }
 
   // ── Hooking up a button ───────────────────────────────────────────────────
@@ -1228,6 +1480,7 @@
       if (!s.hoverPreview) return;
       cancelClose();
       if (curBtn === btn && pop) return;   // back from the popup onto the button
+      if (pop && curParts?.editing) return;   // don't drop a note being edited for another question's popup
       clearTimeout(openTimer);
       // Start fetching now so the cards are usually there by the time the popup opens.
       if (!s.previewOnlyReviewing || isReviewing()) {
