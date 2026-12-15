@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "QBank2Anki",
-  "version": "1.2",
+  "version": "1.3",
   "description": "Opens the matching Anki cards for question bank questions and shows their Sketchy images, via AnkiConnect",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAynNZ45lyWJgfhidte0wYsgMdoGPOUBH+o06JF3TbM90C0wnayOSdNOtxmVrsMKs+A2MqcAgZhHXHy9EbIpse9jQUWdX3XZZwmGpPS3SxKEMEg/5jdh9Ff7HEdP60SGPPn+x7/5YOb6Mcp1Jq9l4j0lTpo+QLDpb+dz/33SEW7fE93duuUhraCm75pQWs4bqTQyzYQFbvD8V47adv8WioQ25bzpqpIVjIV+oirN9f80xzuMd8PETYghbxT+HFWYsjRUH0OUSmQZbFfxs157TPV/eB2Roj3JDp7992dGkysaAlSGyzdgIE/jWSUFLihdM7/SDv+6EdjLNjynZX4leYJQIDAQAB",
   "permissions": [

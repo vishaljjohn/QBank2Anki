@@ -78,10 +78,11 @@
     * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif; }
     [hidden] { display: none !important; }
 
-    .pop { position: fixed; z-index: 2147483647; width: min(480px, calc(100vw - 16px)); display: flex; flex-direction: column;
+    .pop { position: fixed; z-index: 2147483647; width: min(calc(480px * var(--z, 1)), calc(100vw - 16px)); display: flex; flex-direction: column;
            background: #f5f7fb; color: #1f2937; border: 1px solid rgba(15,23,42,.10); border-radius: 14px; overflow: hidden;
            box-shadow: 0 1px 2px rgba(15,23,42,.06), 0 12px 28px -6px rgba(15,23,42,.20), 0 28px 60px -16px rgba(15,23,42,.28);
            font-size: 13px; line-height: 1.5; -webkit-font-smoothing: antialiased; animation: q2a-in .14s cubic-bezier(.2,.8,.3,1); }
+    .pop > * { zoom: var(--z, 1); }   /* the zoom buttons scale the contents; the frame stays in page pixels */
     .pop.above { animation-name: q2a-in-up; }
     @keyframes q2a-in    { from { opacity: 0; transform: translateY(-4px) scale(.99); } }
     @keyframes q2a-in-up { from { opacity: 0; transform: translateY(4px)  scale(.99); } }
@@ -94,6 +95,13 @@
                  background: rgba(255,255,255,.18); }
     .head { flex-wrap: wrap; row-gap: 6px; }
     .head .title, .head .qid { white-space: nowrap; }
+    .head .zoom { display: inline-flex; align-items: center; border-radius: 7px; border: 1px solid rgba(255,255,255,.38); overflow: hidden; }
+    .head .zoom button { font: inherit; font-size: 11px; font-weight: 650; line-height: 1; height: 20px; min-width: 22px; padding: 0 5px; cursor: pointer; color: #fff;
+                         background: rgba(255,255,255,.12); border: 0; transition: background .12s; }
+    .head .zoom button:hover:not(:disabled) { background: rgba(255,255,255,.3); }
+    .head .zoom button:disabled { opacity: .45; cursor: default; }
+    .head .zoom .zpct { min-width: 38px; font-size: 10.5px; font-weight: 600; border-left: 1px solid rgba(255,255,255,.25);
+                        border-right: 1px solid rgba(255,255,255,.25); }
     .head .right { margin-left: auto; flex: 1 1 auto; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px 8px; }
     .head .sum { font-size: 11.5px; font-weight: 500; opacity: .92; white-space: nowrap; }
     .head .acts { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; gap: 5px; }
@@ -710,13 +718,14 @@
     undo.addEventListener('click', (e) => { e.stopPropagation(); undoLast(); });
     const right = el('span', 'right');
     right.append(sum, acts, undo);
-    head.append(el('span', 'title', 'Anki cards'), el('span', 'qid', qid), right);
+    head.append(el('span', 'title', 'Anki cards'), el('span', 'qid', qid), zoomControl(), right);
     const bar = el('div', 'bar');
     bar.hidden = true;
     const body = el('div', 'body');
     const foot = el('div', 'foot');
     foot.hidden = true;
     pop.append(head, bar, body, foot);
+    applyZoom();   // after the header is in the popup, so the % label and buttons update too
     pop.addEventListener('mouseenter', cancelClose);
     pop.addEventListener('mouseleave', scheduleClose);
     root.appendChild(pop);
@@ -923,6 +932,47 @@
       const info = parts.foot.querySelector('span');
       if (info) { info.textContent = failText; info.className = 'ferr'; info.title = e.message; }
     });
+  }
+
+  // Popup zoom: the − / % / + buttons in the header. Kept in chrome.storage.local so it
+  // stays the same on every question and page (and follows changes made in another tab).
+  const ZOOM_KEY = 'q2aPreviewZoom';
+  const ZOOM_MIN = 0.7, ZOOM_MAX = 1.8, ZOOM_STEP = 0.1;
+  let zoom = 1;
+  const clampZoom = (z) => Math.round(Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Number(z) || 1)) * 10) / 10;
+  try {
+    chrome.storage?.local?.get(ZOOM_KEY, (r) => { if (r?.[ZOOM_KEY] != null) { zoom = clampZoom(r[ZOOM_KEY]); applyZoom(); } });
+    chrome.storage?.onChanged?.addListener((changes, area) => {
+      if (area === 'local' && changes[ZOOM_KEY]) { zoom = clampZoom(changes[ZOOM_KEY].newValue); applyZoom(); }
+    });
+  } catch { /* extension reloaded */ }
+  function setZoom(z) {
+    zoom = clampZoom(z);
+    applyZoom();
+    try { chrome.storage?.local?.set({ [ZOOM_KEY]: zoom }); } catch { /* extension reloaded */ }
+  }
+  function applyZoom() {
+    if (!pop) return;
+    pop.style.setProperty('--z', String(zoom));
+    const pct = pop.querySelector('.zpct');
+    if (pct) pct.textContent = Math.round(zoom * 100) + '%';
+    const [out, , inn] = pop.querySelectorAll('.zoom button');
+    if (out) out.disabled = zoom <= ZOOM_MIN;
+    if (inn) inn.disabled = zoom >= ZOOM_MAX;
+    requestAnimationFrame(position);
+  }
+  function zoomControl() {
+    const wrap = el('span', 'zoom');
+    const mk = (text, title, fn, cls = '') => {
+      const b = el('button', cls, text);
+      b.title = title;
+      b.addEventListener('click', (e) => { e.stopPropagation(); fn(); });
+      return b;
+    };
+    wrap.append(mk('\u2212', 'Smaller', () => setZoom(zoom - ZOOM_STEP)),
+                mk('100%', 'Reset size', () => setZoom(1), 'zpct'),
+                mk('+', 'Bigger', () => setZoom(zoom + ZOOM_STEP)));
+    return wrap;
   }
 
   // The decks you moved cards to last, newest first — shown at the top of the deck menu.

@@ -14,6 +14,7 @@ When I miss a question, I want the Anki cards that cover it right away. QBank2An
 
 - An Anki button with the number of matching cards next to every question ID.
 - Hover preview with the answer highlighted, an expandable Extra section, each card's status, and its deck.
+- Make the preview smaller or bigger with the − / + buttons next to the question ID; the size is remembered.
 - Sketchy images shown in the preview (you can also press S while reviewing a question to see them in a panel).
 - Suspend or unsuspend one card or all of them, move a card to another deck, and filter the preview by status or flag.
 - Click a note to open it in Anki, or use "Open all in Anki" to see every card in the browser.
